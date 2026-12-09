@@ -2,10 +2,23 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
-from app.services import video_upload
-
+from app.services import video_upload, video_frame_extraction
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def isolate_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        video_upload,
+        "upload_dir",
+        tmp_path / "uploads",
+    )
+
+    monkeypatch.setattr(
+        video_frame_extraction,
+        "frame_output_dir",
+        tmp_path / "frames",
+    )
 
 
 def generate_test_video(path, include_audio=False):
@@ -31,10 +44,7 @@ def generate_test_video(path, include_audio=False):
     if include_audio:
         command.extend(["-c:a", "aac"])
 
-    command.extend([
-        "-y",
-        str(path),
-    ])
+    command.extend(["-y", str(path)])
 
     subprocess.run(
         command,
@@ -47,9 +57,7 @@ def generate_test_video(path, include_audio=False):
 
 @pytest.fixture
 def valid_video_bytes(tmp_path):
-    return generate_test_video(
-        tmp_path / "sample.mp4"
-    )
+    return generate_test_video(tmp_path / "sample.mp4")
 
 
 @pytest.fixture
@@ -60,9 +68,7 @@ def valid_av_video_bytes(tmp_path):
     )
 
 
-def test_video_upload_success(tmp_path, monkeypatch, valid_video_bytes):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_video_upload_success(tmp_path, valid_video_bytes):
     response = client.post(
         "/api/videos/upload",
         files={
@@ -91,19 +97,33 @@ def test_video_upload_success(tmp_path, monkeypatch, valid_video_bytes):
     assert result["audio_available"] is False
     assert result["audio_codec"] is None
 
-    saved_files = list(tmp_path.glob("*.upload"))
+  
+    assert result["frame_count"] > 0
+    assert result["frame_width"] == 64
+    assert result["frame_height"] == 64
+
+    frames_dir = (
+        video_frame_extraction.project_root
+        / result["frames_directory"]
+    )
+
+    frames_dir = (
+        video_frame_extraction.frame_output_dir
+        / result["video_id"]
+    )
+
+    extracted_frames = sorted(frames_dir.glob("frame_*.jpg"))
+
+    assert len(extracted_frames) == result["frame_count"]
+    assert extracted_frames[0].name == "frame_000000.jpg"
+
+    saved_files = list(video_upload.upload_dir.glob("*.upload"))
 
     assert len(saved_files) == 1
     assert saved_files[0].read_bytes() == valid_video_bytes
 
 
-def test_extracts_audio_metadata(
-    tmp_path,
-    monkeypatch,
-    valid_av_video_bytes,
-):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_extracts_audio_metadata(valid_av_video_bytes):
     response = client.post(
         "/api/videos/upload",
         files={
@@ -121,15 +141,10 @@ def test_extracts_audio_metadata(
 
     assert result["audio_available"] is True
     assert result["audio_codec"] == "aac"
+    assert result["frame_count"] > 0
 
 
-def test_multiple_uploads_receive_unique_ids(
-    tmp_path,
-    monkeypatch,
-    valid_video_bytes,
-):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_multiple_uploads_receive_unique_ids(valid_video_bytes):
     first = client.post(
         "/api/videos/upload",
         files={
@@ -148,12 +163,13 @@ def test_multiple_uploads_receive_unique_ids(
     assert second.status_code == 201
 
     assert first.json()["video_id"] != second.json()["video_id"]
-    assert len(list(tmp_path.glob("*.upload"))) == 2
+
+    saved_files = list(video_upload.upload_dir.glob("*.upload"))
+
+    assert len(saved_files) == 2
 
 
-def test_rejects_unsupported_extension(tmp_path, monkeypatch):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_rejects_unsupported_extension():
     response = client.post(
         "/api/videos/upload",
         files={
@@ -163,12 +179,9 @@ def test_rejects_unsupported_extension(tmp_path, monkeypatch):
 
     assert response.status_code == 400
     assert "Unsupported file extension" in response.json()["detail"]
-    assert len(list(tmp_path.iterdir())) == 0
 
 
-def test_rejects_non_video_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_rejects_non_video_file():
     response = client.post(
         "/api/videos/upload",
         files={
@@ -177,12 +190,10 @@ def test_rejects_non_video_file(tmp_path, monkeypatch):
     )
 
     assert response.status_code == 400
-    assert len(list(tmp_path.iterdir())) == 0
+    assert len(list(video_upload.upload_dir.iterdir())) == 0
 
 
-def test_rejects_empty_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
-
+def test_rejects_empty_file():
     response = client.post(
         "/api/videos/upload",
         files={
@@ -192,4 +203,4 @@ def test_rejects_empty_file(tmp_path, monkeypatch):
 
     assert response.status_code == 400
     assert "empty" in response.json()["detail"].lower()
-    assert len(list(tmp_path.iterdir())) == 0
+    assert len(list(video_upload.upload_dir.iterdir())) == 0

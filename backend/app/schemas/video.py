@@ -13,3 +13,8 @@ class VideoUploadResponse(BaseModel):
     video_codec: str
     audio_available: bool
     audio_codec: str | None
+
+    frame_count: int
+    frame_width: int
+    frame_height: int
+    frames_directory: str

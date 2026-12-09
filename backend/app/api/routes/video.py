@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from starlette.concurrency import run_in_threadpool
 from app.schemas.video import VideoUploadResponse
@@ -10,6 +11,10 @@ from app.services.video_validation import (
 from app.services.video_metadata import (
     VideoMetadataError,
     extract_video_metadata,
+)
+from app.services.video_frame_extraction import (
+    FrameExtractionError,
+    extract_video_frames,
 )
 
 
@@ -44,10 +49,8 @@ async def upload_video(file: UploadFile = File(...)):
                 validate_video_file,
                 stored_path,
             )
-
         except VideoValidationError as exc:
             stored_path.unlink(missing_ok=True)
-
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
@@ -58,8 +61,19 @@ async def upload_video(file: UploadFile = File(...)):
                 extract_video_metadata,
                 stored_path,
             )
-
         except VideoMetadataError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=str(exc),
+            )
+
+        try:
+            frame_data = await run_in_threadpool(
+                extract_video_frames,
+                stored_path,
+                video_id,
+            )
+        except FrameExtractionError as exc:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=str(exc),
@@ -70,6 +84,7 @@ async def upload_video(file: UploadFile = File(...)):
             filename=file.filename,
             status="uploaded",
             **metadata,
+            **frame_data,
         )
 
     except HTTPException:
