@@ -27,7 +27,7 @@ async def upload_video(file: UploadFile = File(...)):
 
     try:
         video_id, stored_filename = await video_upload.save_uploaded_video(file)
-        stored_path = video_upload.UPLOAD_DIR / stored_filename
+        stored_path = video_upload.upload_dir / stored_filename
         try:
             await run_in_threadpool(
                 validate_video_file,
