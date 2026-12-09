@@ -7,8 +7,14 @@ from app.services.video_validation import (
     validate_file_extension,
     validate_video_file,
 )
+from app.services.video_metadata import (
+    VideoMetadataError,
+    extract_video_metadata,
+)
+
 
 router = APIRouter(prefix="/api/videos", tags=["Videos"])
+
 
 @router.post(
     "/upload",
@@ -16,6 +22,7 @@ router = APIRouter(prefix="/api/videos", tags=["Videos"])
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_video(file: UploadFile = File(...)):
+
     try:
         validate_file_extension(file.filename)
     except VideoValidationError as exc:
@@ -26,8 +33,12 @@ async def upload_video(file: UploadFile = File(...)):
         )
 
     try:
-        video_id, stored_filename = await video_upload.save_uploaded_video(file)
+        video_id, stored_filename = (
+            await video_upload.save_uploaded_video(file)
+        )
+
         stored_path = video_upload.upload_dir / stored_filename
+
         try:
             await run_in_threadpool(
                 validate_video_file,
@@ -42,10 +53,23 @@ async def upload_video(file: UploadFile = File(...)):
                 detail=str(exc),
             )
 
+        try:
+            metadata = await run_in_threadpool(
+                extract_video_metadata,
+                stored_path,
+            )
+
+        except VideoMetadataError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=str(exc),
+            )
+
         return VideoUploadResponse(
             video_id=video_id,
             filename=file.filename,
             status="uploaded",
+            **metadata,
         )
 
     except HTTPException:

@@ -4,29 +4,60 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import video_upload
 
+
 client = TestClient(app)
 
-@pytest.fixture
-def valid_video_bytes(tmp_path):
-    video_path = tmp_path / "sample.mp4"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel", "error",
+
+def generate_test_video(path, include_audio=False):
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-f", "lavfi",
+        "-i", "color=c=black:s=64x64:r=2",
+    ]
+
+    if include_audio:
+        command.extend([
             "-f", "lavfi",
-            "-i", "color=c=black:s=64x64:r=2",
-            "-t", "1",
-            "-an",
-            "-c:v", "mpeg4",
-            "-y",
-            str(video_path),
-        ],
+            "-i", "sine=frequency=1000:sample_rate=44100",
+        ])
+
+    command.extend([
+        "-t", "1",
+        "-c:v", "mpeg4",
+    ])
+
+    if include_audio:
+        command.extend(["-c:a", "aac"])
+
+    command.extend([
+        "-y",
+        str(path),
+    ])
+
+    subprocess.run(
+        command,
         check=True,
         capture_output=True,
     )
 
-    return video_path.read_bytes()
+    return path.read_bytes()
+
+
+@pytest.fixture
+def valid_video_bytes(tmp_path):
+    return generate_test_video(
+        tmp_path / "sample.mp4"
+    )
+
+
+@pytest.fixture
+def valid_av_video_bytes(tmp_path):
+    return generate_test_video(
+        tmp_path / "sample_with_audio.mp4",
+        include_audio=True,
+    )
 
 
 def test_video_upload_success(tmp_path, monkeypatch, valid_video_bytes):
@@ -44,13 +75,52 @@ def test_video_upload_success(tmp_path, monkeypatch, valid_video_bytes):
     )
 
     assert response.status_code == 201
+
     result = response.json()
+
     assert result["filename"] == "sample.mp4"
     assert result["status"] == "uploaded"
     assert result["video_id"]
+
+    assert result["duration_seconds"] > 0
+    assert result["width"] == 64
+    assert result["height"] == 64
+    assert result["frame_rate"] == pytest.approx(2.0)
+    assert result["video_codec"] == "mpeg4"
+
+    assert result["audio_available"] is False
+    assert result["audio_codec"] is None
+
     saved_files = list(tmp_path.glob("*.upload"))
+
     assert len(saved_files) == 1
     assert saved_files[0].read_bytes() == valid_video_bytes
+
+
+def test_extracts_audio_metadata(
+    tmp_path,
+    monkeypatch,
+    valid_av_video_bytes,
+):
+    monkeypatch.setattr(video_upload, "upload_dir", tmp_path)
+
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "sample_with_audio.mp4",
+                valid_av_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["audio_available"] is True
+    assert result["audio_codec"] == "aac"
 
 
 def test_multiple_uploads_receive_unique_ids(
