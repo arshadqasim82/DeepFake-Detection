@@ -3,6 +3,7 @@ import wave
 import pytest
 import json
 from fastapi.testclient import TestClient
+from uuid import uuid4
 from app.main import app
 from app.services import frame_sampling
 from app.services import (
@@ -10,6 +11,11 @@ from app.services import (
     video_frame_extraction,
     audio_extraction,
 )
+from app.services.video_validation import (
+    VideoValidationError,
+    validate_video_integrity,
+)
+from app.services import preprocessing_output
 
 client = TestClient(app)
 @pytest.fixture(autouse=True)
@@ -37,7 +43,12 @@ def isolate_storage(tmp_path, monkeypatch):
     frame_sampling,
     "sampled_frame_output_dir",
     tmp_path / "sampled_frames",
-)
+    )
+    monkeypatch.setattr(
+        preprocessing_output,
+        "preprocessing_output_dir",
+        tmp_path / "preprocessing_manifests",
+    )
  
 
 
@@ -483,3 +494,180 @@ def test_sampling_does_not_delete_original_frames(valid_video_bytes):
     assert [p.name for p in original_frames_before] == [
         p.name for p in original_frames_after
     ]
+
+def test_full_integrity_check_accepts_valid_video(
+    tmp_path,
+    valid_video_bytes,
+):
+    video_path = tmp_path / "valid_video.mp4"
+    video_path.write_bytes(valid_video_bytes)
+
+    validate_video_integrity(video_path)
+
+
+def test_full_integrity_check_rejects_corrupted_video(tmp_path):
+    video_path = tmp_path / "corrupted_video.mp4"
+    video_path.write_bytes(b"This is not a valid video file.")
+
+    with pytest.raises(VideoValidationError):
+        validate_video_integrity(video_path)
+
+
+def test_full_integrity_check_rejects_missing_file(tmp_path):
+    video_path = tmp_path / "missing_video.mp4"
+
+    with pytest.raises(VideoValidationError):
+        validate_video_integrity(video_path)
+
+
+def test_corrupted_video_is_rejected_by_upload_api():
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "corrupted.mp4",
+                b"This is not a valid video file.",
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert len(list(video_upload.upload_dir.iterdir())) == 0
+
+def test_sequential_extraction_processes_longer_video(tmp_path):
+    video_path = tmp_path / "longer_test.mp4"
+
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=320x240:r=30",
+            "-t", "10",
+            "-c:v", "mpeg4",
+            "-y",
+            str(video_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    video_id = uuid4()
+
+    result = video_frame_extraction.extract_video_frames(
+        video_path,
+        video_id,
+    )
+
+    assert result["frame_count"] == 300
+    assert result["timestamp_count"] == 300
+    assert result["frame_width"] == 320
+    assert result["frame_height"] == 240
+
+    output_dir = (
+        video_frame_extraction.frame_output_dir
+        / str(video_id)
+    )
+
+    saved_frames = list(output_dir.glob("frame_*.jpg"))
+
+    assert len(saved_frames) == 300
+
+    manifest_path = output_dir / "timestamps.json"
+    assert manifest_path.exists()
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["frame_count"] == 300
+    assert len(manifest["frames"]) == 300
+
+    assert manifest["frames"][0]["frame_index"] == 0
+    assert manifest["frames"][-1]["frame_index"] == 299
+
+def test_standardized_preprocessing_manifest_is_generated(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "standardized_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["preprocessing_status"] == "ready"
+    assert result["preprocessing_manifest_file"]
+
+    manifest_path = (
+        preprocessing_output.preprocessing_output_dir
+        / result["video_id"]
+        / "preprocessing_manifest.json"
+    )
+
+    assert manifest_path.exists()
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["schema_version"] == "1.0.0"
+    assert manifest["video_id"] == result["video_id"]
+    assert manifest["status"] == "ready"
+
+    assert manifest["source"]["original_filename"] == "standardized_test.mp4"
+
+    assert manifest["video"]["width"] == 64
+    assert manifest["video"]["height"] == 64
+
+    assert manifest["frames"]["extracted_count"] == result["frame_count"]
+    assert manifest["frames"]["timestamp_count"] == result["timestamp_count"]
+
+    assert manifest["sampling"]["sampled_count"] == result["sampled_frame_count"]
+    assert manifest["sampling"]["sampling_fps"] == pytest.approx(1.0)
+
+    assert manifest["audio"]["available"] is False
+    assert manifest["audio"]["extracted"] is False
+    assert manifest["audio"]["file"] is None
+
+
+def test_standardized_manifest_includes_extracted_audio(valid_av_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "standardized_av_test.mp4",
+                valid_av_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    manifest_path = (
+        preprocessing_output.preprocessing_output_dir
+        / result["video_id"]
+        / "preprocessing_manifest.json"
+    )
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["audio"]["available"] is True
+    assert manifest["audio"]["extracted"] is True
+    assert manifest["audio"]["codec"] == "aac"
+    assert manifest["audio"]["sample_rate"] == 44100
+    assert manifest["audio"]["channels"] == 1
+    assert manifest["audio"]["file"] == result["audio_file"]
+
+    assert manifest["frames"]["directory"] == result["frames_directory"]
+    assert manifest["sampling"]["directory"] == result["sampled_frames_directory"]

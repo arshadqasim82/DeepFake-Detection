@@ -126,3 +126,60 @@ def validate_video_file(file_path: Path) -> None:
         raise VideoValidationError(
             "The video stream could not be decoded."
         )
+
+def validate_video_integrity(file_path: Path) -> None:
+    if not file_path.exists():
+        raise VideoValidationError("The uploaded video could not be found.")
+
+    ffmpeg_path = shutil.which("ffmpeg")
+
+    if ffmpeg_path is None:
+        raise VideoValidationError(
+            "FFmpeg is not installed or not available in PATH."
+        )
+
+    command = [
+        ffmpeg_path,
+        "-hide_banner",
+        "-v", "error",
+        "-xerror",
+        "-i", str(file_path),
+        "-map", "0:v:0",
+        "-map", "0:a?",
+        "-f", "null",
+        "-",
+    ]
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
+
+        if result.returncode != 0:
+            raise VideoValidationError(
+                "The video is corrupted, incomplete, or contains "
+                "unsupported media streams."
+            )
+
+        if result.stderr.strip():
+            raise VideoValidationError(
+                "The video contains decoding errors and cannot be "
+                "processed reliably."
+            )
+
+    except subprocess.TimeoutExpired as exc:
+        raise VideoValidationError(
+            "Video integrity checking exceeded the allowed time."
+        ) from exc
+
+    except VideoValidationError:
+        raise
+
+    except Exception as exc:
+        raise VideoValidationError(
+            "An unexpected error occurred while checking video integrity."
+        ) from exc

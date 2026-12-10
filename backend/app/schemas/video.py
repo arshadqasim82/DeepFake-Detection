@@ -37,3 +37,6 @@ class VideoUploadResponse(BaseModel):
     sampling_fps: float
     sampled_frames_directory: str
     sampling_manifest_file: str
+
+    preprocessing_manifest_file: str
+    preprocessing_status: str

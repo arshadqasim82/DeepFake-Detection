@@ -7,6 +7,7 @@ from app.services.video_validation import (
     VideoValidationError,
     validate_file_extension,
     validate_video_file,
+    validate_video_integrity,
 )
 
 from app.services.video_metadata import (
@@ -27,6 +28,11 @@ from app.services.audio_extraction import (
 from app.services.frame_sampling import (
     FrameSamplingError,
     sample_video_frames,
+)
+
+from app.services.preprocessing_output import (
+    PreprocessingOutputError,
+    create_preprocessing_manifest,
 )
 
 
@@ -54,6 +60,7 @@ async def upload_video(file: UploadFile = File(...)):
         stored_path = video_upload.upload_dir / stored_filename
         try:
             await run_in_threadpool(validate_video_file, stored_path)
+            await run_in_threadpool( validate_video_integrity,stored_path)
         except VideoValidationError as exc:
             stored_path.unlink(missing_ok=True)
             raise HTTPException(
@@ -121,7 +128,23 @@ async def upload_video(file: UploadFile = File(...)):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=str(exc),
             )
-
+        
+        try:
+            preprocessing_data = await run_in_threadpool(
+                create_preprocessing_manifest,
+                video_id,
+                file.filename,
+                stored_filename,
+                metadata,
+                frame_data,
+                audio_data,
+                sampling_data,
+            )
+        except PreprocessingOutputError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=str(exc),
+            )
         return VideoUploadResponse(
             video_id=video_id,
             filename=file.filename,
@@ -130,7 +153,24 @@ async def upload_video(file: UploadFile = File(...)):
             **frame_data,
             **audio_data,
             **sampling_data,
+            **preprocessing_data,
         )
+        try:
+            preprocessing_data = await run_in_threadpool(
+                create_preprocessing_manifest,
+                video_id,
+                file.filename,
+                stored_filename,
+                metadata,
+                frame_data,
+                audio_data,
+                sampling_data,
+            )
+        except PreprocessingOutputError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=str(exc),
+            )
 
     except HTTPException:
         raise
