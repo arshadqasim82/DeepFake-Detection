@@ -1,5 +1,7 @@
 from uuid import UUID
 from pydantic import BaseModel
+
+
 class VideoUploadResponse(BaseModel):
     video_id: UUID
     filename: str | None
@@ -30,3 +32,8 @@ class VideoUploadResponse(BaseModel):
     timestamp_count: int
     first_frame_timestamp_seconds: float
     last_frame_timestamp_seconds: float
+
+    sampled_frame_count: int
+    sampling_fps: float
+    sampled_frames_directory: str
+    sampling_manifest_file: str

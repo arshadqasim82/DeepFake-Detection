@@ -4,6 +4,7 @@ import pytest
 import json
 from fastapi.testclient import TestClient
 from app.main import app
+from app.services import frame_sampling
 from app.services import (
     video_upload,
     video_frame_extraction,
@@ -32,6 +33,12 @@ def isolate_storage(tmp_path, monkeypatch):
         tmp_path / "audio",
     )
     monkeypatch.setattr(audio_extraction, "project_root", tmp_path)
+    monkeypatch.setattr(
+    frame_sampling,
+    "sampled_frame_output_dir",
+    tmp_path / "sampled_frames",
+)
+ 
 
 
 def generate_test_video(path, include_audio=False):
@@ -324,9 +331,7 @@ def test_frame_timestamps_match_extracted_files(valid_video_bytes):
     )
 
     assert response.status_code == 201
-
     result = response.json()
-
     output_dir = (
         video_frame_extraction.frame_output_dir
         / result["video_id"]
@@ -350,3 +355,131 @@ def test_frame_timestamps_match_extracted_files(valid_video_bytes):
     ]
 
     assert timestamps == sorted(timestamps)
+
+def test_frame_sampling_is_integrated(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "sampling_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["sampling_fps"] == pytest.approx(1.0)
+    assert result["sampled_frame_count"] == 1
+    assert result["sampled_frames_directory"]
+    assert result["sampling_manifest_file"]
+
+    sampled_dir = (
+        frame_sampling.sampled_frame_output_dir
+        / result["video_id"]
+    )
+
+    assert sampled_dir.exists()
+
+    sampled_images = list(sampled_dir.glob("sampled_*.jpg"))
+
+    assert len(sampled_images) == result["sampled_frame_count"]
+
+    manifest_path = sampled_dir / "sampling.json"
+    assert manifest_path.exists()
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["video_id"] == result["video_id"]
+    assert manifest["sampling_strategy"] == "nearest_timestamp"
+    assert manifest["sampling_fps"] == pytest.approx(1.0)
+    assert manifest["sampled_frame_count"] == 1
+    assert manifest["source_frame_count"] == result["frame_count"]
+
+    sampled_record = manifest["frames"][0]
+
+    assert sampled_record["sampled_index"] == 0
+    assert sampled_record["source_frame_index"] == 0
+    assert sampled_record["timestamp_seconds"] == pytest.approx(0.0)
+
+
+def test_sampling_at_higher_rate_selects_more_frames(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "sampling_rate_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    frames_dir = (
+        video_frame_extraction.frame_output_dir
+        / result["video_id"]
+    )
+
+    higher_rate_result = frame_sampling.sample_video_frames(
+        frames_dir,
+        result["video_id"],
+        target_fps=2.0,
+    )
+
+    assert higher_rate_result["sampling_fps"] == pytest.approx(2.0)
+    assert higher_rate_result["sampled_frame_count"] == 2
+
+    sampled_dir = (
+        frame_sampling.sampled_frame_output_dir
+        / result["video_id"]
+    )
+
+    sampled_images = list(sampled_dir.glob("sampled_*.jpg"))
+
+    assert len(sampled_images) == 2
+
+
+def test_sampling_does_not_delete_original_frames(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "original_frames_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    frames_dir = (
+        video_frame_extraction.frame_output_dir
+        / result["video_id"]
+    )
+
+    original_frames_before = sorted(frames_dir.glob("frame_*.jpg"))
+
+    frame_sampling.sample_video_frames(
+        frames_dir,
+        result["video_id"],
+    )
+
+    original_frames_after = sorted(frames_dir.glob("frame_*.jpg"))
+
+    assert len(original_frames_before) == result["frame_count"]
+    assert len(original_frames_after) == result["frame_count"]
+
+    assert [p.name for p in original_frames_before] == [
+        p.name for p in original_frames_after
+    ]
