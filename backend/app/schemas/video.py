@@ -25,3 +25,8 @@ class VideoUploadResponse(BaseModel):
     audio_channels: int | None
     audio_duration_seconds: float | None
     audio_size_bytes: int | None
+
+    timestamp_file: str
+    timestamp_count: int
+    first_frame_timestamp_seconds: float
+    last_frame_timestamp_seconds: float

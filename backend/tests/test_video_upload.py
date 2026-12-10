@@ -1,6 +1,7 @@
 import subprocess
 import wave
 import pytest
+import json
 from fastapi.testclient import TestClient
 from app.main import app
 from app.services import (
@@ -260,3 +261,92 @@ def test_rejects_empty_file():
     assert response.status_code == 400
     assert "empty" in response.json()["detail"].lower()
     assert len(list(video_upload.upload_dir.iterdir())) == 0
+
+def test_frame_timestamps_are_generated(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "timestamp_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["timestamp_count"] == result["frame_count"]
+    assert result["timestamp_file"]
+
+    manifest_path = (
+        video_frame_extraction.frame_output_dir
+        / result["video_id"]
+        / "timestamps.json"
+    )
+
+    assert manifest_path.exists()
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["video_id"] == result["video_id"]
+    assert manifest["frame_count"] == result["frame_count"]
+    assert manifest["timestamp_unit"] == "seconds"
+
+    frames = manifest["frames"]
+
+    assert len(frames) == result["frame_count"]
+
+    assert frames[0]["frame_index"] == 0
+    assert frames[0]["filename"] == "frame_000000.jpg"
+    assert frames[0]["timestamp_seconds"] == pytest.approx(0.0)
+
+    assert frames[1]["frame_index"] == 1
+    assert frames[1]["timestamp_seconds"] == pytest.approx(0.5)
+
+    assert result["first_frame_timestamp_seconds"] == pytest.approx(0.0)
+    assert result["last_frame_timestamp_seconds"] == pytest.approx(0.5)
+
+
+def test_frame_timestamps_match_extracted_files(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "frame_check.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    output_dir = (
+        video_frame_extraction.frame_output_dir
+        / result["video_id"]
+    )
+
+    with (output_dir / "timestamps.json").open(
+        "r",
+        encoding="utf-8",
+    ) as file:
+        manifest = json.load(file)
+
+    for record in manifest["frames"]:
+        frame_path = output_dir / record["filename"]
+
+        assert frame_path.exists()
+        assert record["timestamp_seconds"] >= 0
+
+    timestamps = [
+        record["timestamp_seconds"]
+        for record in manifest["frames"]
+    ]
+
+    assert timestamps == sorted(timestamps)
