@@ -9,8 +9,8 @@ class VideoUploadResponse(BaseModel):
     width: int
     height: int
     frame_rate: float
-
     video_codec: str
+
     audio_available: bool
     audio_codec: str | None
 
@@ -18,3 +18,10 @@ class VideoUploadResponse(BaseModel):
     frame_width: int
     frame_height: int
     frames_directory: str
+
+    audio_extracted: bool
+    audio_file: str | None
+    audio_sample_rate: int | None
+    audio_channels: int | None
+    audio_duration_seconds: float | None
+    audio_size_bytes: int | None

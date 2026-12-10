@@ -3,23 +3,29 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from starlette.concurrency import run_in_threadpool
 from app.schemas.video import VideoUploadResponse
 from app.services import video_upload
+
 from app.services.video_validation import (
     VideoValidationError,
     validate_file_extension,
     validate_video_file,
 )
+
 from app.services.video_metadata import (
     VideoMetadataError,
     extract_video_metadata,
 )
+
 from app.services.video_frame_extraction import (
     FrameExtractionError,
     extract_video_frames,
 )
 
+from app.services.audio_extraction import (
+    AudioExtractionError,
+    extract_audio_track,
+)
 
 router = APIRouter(prefix="/api/videos", tags=["Videos"])
-
 
 @router.post(
     "/upload",
@@ -38,24 +44,16 @@ async def upload_video(file: UploadFile = File(...)):
         )
 
     try:
-        video_id, stored_filename = (
-            await video_upload.save_uploaded_video(file)
-        )
-
+        video_id, stored_filename = await video_upload.save_uploaded_video(file)
         stored_path = video_upload.upload_dir / stored_filename
-
         try:
-            await run_in_threadpool(
-                validate_video_file,
-                stored_path,
-            )
+            await run_in_threadpool(validate_video_file, stored_path)
         except VideoValidationError as exc:
             stored_path.unlink(missing_ok=True)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
             )
-
         try:
             metadata = await run_in_threadpool(
                 extract_video_metadata,
@@ -66,7 +64,6 @@ async def upload_video(file: UploadFile = File(...)):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=str(exc),
             )
-
         try:
             frame_data = await run_in_threadpool(
                 extract_video_frames,
@@ -78,6 +75,27 @@ async def upload_video(file: UploadFile = File(...)):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=str(exc),
             )
+        audio_data = {
+            "audio_extracted": False,
+            "audio_file": None,
+            "audio_sample_rate": None,
+            "audio_channels": None,
+            "audio_duration_seconds": None,
+            "audio_size_bytes": None,
+        }
+
+        if metadata["audio_available"]:
+            try:
+                audio_data = await run_in_threadpool(
+                    extract_audio_track,
+                    stored_path,
+                    video_id,
+                )
+            except AudioExtractionError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=str(exc),
+                )
 
         return VideoUploadResponse(
             video_id=video_id,
@@ -85,6 +103,7 @@ async def upload_video(file: UploadFile = File(...)):
             status="uploaded",
             **metadata,
             **frame_data,
+            **audio_data,
         )
 
     except HTTPException:

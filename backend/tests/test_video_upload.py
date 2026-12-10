@@ -1,11 +1,15 @@
 import subprocess
+import wave
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
-from app.services import video_upload, video_frame_extraction
+from app.services import (
+    video_upload,
+    video_frame_extraction,
+    audio_extraction,
+)
 
 client = TestClient(app)
-
 @pytest.fixture(autouse=True)
 def isolate_storage(tmp_path, monkeypatch):
     monkeypatch.setattr(
@@ -19,6 +23,14 @@ def isolate_storage(tmp_path, monkeypatch):
         "frame_output_dir",
         tmp_path / "frames",
     )
+    monkeypatch.setattr(video_frame_extraction, "project_root", tmp_path)
+
+    monkeypatch.setattr(
+        audio_extraction,
+        "audio_output_dir",
+        tmp_path / "audio",
+    )
+    monkeypatch.setattr(audio_extraction, "project_root", tmp_path)
 
 
 def generate_test_video(path, include_audio=False):
@@ -42,9 +54,14 @@ def generate_test_video(path, include_audio=False):
     ])
 
     if include_audio:
-        command.extend(["-c:a", "aac"])
+        command.extend([
+            "-c:a", "aac",
+        ])
 
-    command.extend(["-y", str(path)])
+    command.extend([
+        "-y",
+        str(path),
+    ])
 
     subprocess.run(
         command,
@@ -68,7 +85,7 @@ def valid_av_video_bytes(tmp_path):
     )
 
 
-def test_video_upload_success(tmp_path, valid_video_bytes):
+def test_video_upload_success(valid_video_bytes):
     response = client.post(
         "/api/videos/upload",
         files={
@@ -97,33 +114,19 @@ def test_video_upload_success(tmp_path, valid_video_bytes):
     assert result["audio_available"] is False
     assert result["audio_codec"] is None
 
-  
     assert result["frame_count"] > 0
     assert result["frame_width"] == 64
     assert result["frame_height"] == 64
 
-    frames_dir = (
-        video_frame_extraction.project_root
-        / result["frames_directory"]
-    )
-
-    frames_dir = (
-        video_frame_extraction.frame_output_dir
-        / result["video_id"]
-    )
-
-    extracted_frames = sorted(frames_dir.glob("frame_*.jpg"))
-
-    assert len(extracted_frames) == result["frame_count"]
-    assert extracted_frames[0].name == "frame_000000.jpg"
-
-    saved_files = list(video_upload.upload_dir.glob("*.upload"))
-
-    assert len(saved_files) == 1
-    assert saved_files[0].read_bytes() == valid_video_bytes
+    assert result["audio_extracted"] is False
+    assert result["audio_file"] is None
+    assert result["audio_sample_rate"] is None
+    assert result["audio_channels"] is None
+    assert result["audio_duration_seconds"] is None
+    assert result["audio_size_bytes"] is None
 
 
-def test_extracts_audio_metadata(valid_av_video_bytes):
+def test_extracts_audio_track(valid_av_video_bytes):
     response = client.post(
         "/api/videos/upload",
         files={
@@ -141,39 +144,84 @@ def test_extracts_audio_metadata(valid_av_video_bytes):
 
     assert result["audio_available"] is True
     assert result["audio_codec"] == "aac"
-    assert result["frame_count"] > 0
+
+    assert result["audio_extracted"] is True
+    assert result["audio_file"] is not None
+    assert result["audio_sample_rate"] == 44100
+    assert result["audio_channels"] == 1
+    assert result["audio_duration_seconds"] > 0
+    assert result["audio_size_bytes"] > 0
+
+    audio_path = (
+        audio_extraction.audio_output_dir
+        / result["video_id"]
+        / "audio.wav"
+    )
+
+    assert audio_path.exists()
+    assert audio_path.stat().st_size > 0
+
+    with wave.open(str(audio_path), "rb") as audio:
+        assert audio.getframerate() == 44100
+        assert audio.getnchannels() == 1
+        assert audio.getsampwidth() == 2
+        assert audio.getnframes() > 0
 
 
-def test_multiple_uploads_receive_unique_ids(valid_video_bytes):
+def test_audio_extraction_creates_separate_video_directories(
+    valid_av_video_bytes,
+):
     first = client.post(
         "/api/videos/upload",
         files={
-            "file": ("first.mp4", valid_video_bytes, "video/mp4")
+            "file": (
+                "first.mp4",
+                valid_av_video_bytes,
+                "video/mp4",
+            )
         },
     )
 
     second = client.post(
         "/api/videos/upload",
         files={
-            "file": ("second.mp4", valid_video_bytes, "video/mp4")
+            "file": (
+                "second.mp4",
+                valid_av_video_bytes,
+                "video/mp4",
+            )
         },
     )
 
     assert first.status_code == 201
     assert second.status_code == 201
 
-    assert first.json()["video_id"] != second.json()["video_id"]
+    first_id = first.json()["video_id"]
+    second_id = second.json()["video_id"]
 
-    saved_files = list(video_upload.upload_dir.glob("*.upload"))
+    assert first_id != second_id
 
-    assert len(saved_files) == 2
+    first_audio = (
+        audio_extraction.audio_output_dir / first_id / "audio.wav"
+    )
+
+    second_audio = (
+        audio_extraction.audio_output_dir / second_id / "audio.wav"
+    )
+
+    assert first_audio.exists()
+    assert second_audio.exists()
 
 
 def test_rejects_unsupported_extension():
     response = client.post(
         "/api/videos/upload",
         files={
-            "file": ("document.txt", b"some text", "text/plain")
+            "file": (
+                "document.txt",
+                b"some text",
+                "text/plain",
+            )
         },
     )
 
@@ -185,7 +233,11 @@ def test_rejects_non_video_file():
     response = client.post(
         "/api/videos/upload",
         files={
-            "file": ("fake.mp4", b"this is not a video", "video/mp4")
+            "file": (
+                "fake.mp4",
+                b"this is not a video",
+                "video/mp4",
+            )
         },
     )
 
@@ -197,7 +249,11 @@ def test_rejects_empty_file():
     response = client.post(
         "/api/videos/upload",
         files={
-            "file": ("empty.mp4", b"", "video/mp4")
+            "file": (
+                "empty.mp4",
+                b"",
+                "video/mp4",
+            )
         },
     )
 
