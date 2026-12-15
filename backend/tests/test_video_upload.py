@@ -16,6 +16,7 @@ from app.services.video_validation import (
     validate_video_integrity,
 )
 from app.services import preprocessing_output
+from app.services import face_detection
 
 client = TestClient(app)
 @pytest.fixture(autouse=True)
@@ -49,7 +50,11 @@ def isolate_storage(tmp_path, monkeypatch):
         "preprocessing_output_dir",
         tmp_path / "preprocessing_manifests",
     )
- 
+    monkeypatch.setattr(
+        face_detection,
+        "face_detection_output_dir",
+        tmp_path / "face_detections",
+    )
 
 
 def generate_test_video(path, include_audio=False):
@@ -617,7 +622,7 @@ def test_standardized_preprocessing_manifest_is_generated(valid_video_bytes):
     with manifest_path.open("r", encoding="utf-8") as file:
         manifest = json.load(file)
 
-    assert manifest["schema_version"] == "1.0.0"
+    assert manifest["schema_version"] == "1.1.0"
     assert manifest["video_id"] == result["video_id"]
     assert manifest["status"] == "ready"
 
@@ -635,7 +640,13 @@ def test_standardized_preprocessing_manifest_is_generated(valid_video_bytes):
     assert manifest["audio"]["available"] is False
     assert manifest["audio"]["extracted"] is False
     assert manifest["audio"]["file"] is None
+    assert manifest["face_detection"]["status"] == "completed"
+    assert manifest["face_detection"]["model"] == "YuNet"
 
+    assert (
+        manifest["face_detection"]["frames_analyzed"]
+        == result["face_detection_frames_analyzed"]
+    )
 
 def test_standardized_manifest_includes_extracted_audio(valid_av_video_bytes):
     response = client.post(
@@ -671,3 +682,73 @@ def test_standardized_manifest_includes_extracted_audio(valid_av_video_bytes):
 
     assert manifest["frames"]["directory"] == result["frames_directory"]
     assert manifest["sampling"]["directory"] == result["sampled_frames_directory"]
+
+def test_face_detection_is_integrated(valid_video_bytes):
+    response = client.post(
+        "/api/videos/upload",
+        files={
+            "file": (
+                "face_detection_test.mp4",
+                valid_video_bytes,
+                "video/mp4",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["face_detection_status"] == "completed"
+    assert result["face_detection_frames_analyzed"] == result["frame_count"]
+    assert result["face_detection_total_faces"] >= 0
+    assert result["face_detection_manifest_file"]
+
+    manifest_path = (
+        face_detection.face_detection_output_dir
+        / result["video_id"]
+        / "face_detections.json"
+    )
+
+    assert manifest_path.exists()
+
+    with manifest_path.open("r", encoding="utf-8") as file:
+        manifest = json.load(file)
+
+    assert manifest["video_id"] == result["video_id"]
+    assert manifest["model"] == "YuNet"
+    assert manifest["frames_analyzed"] == result["frame_count"]
+
+    assert len(manifest["frames"]) == result["frame_count"]
+
+    calculated_total = sum(
+        frame["face_count"]
+        for frame in manifest["frames"]
+    )
+
+    assert calculated_total == manifest["total_faces"]
+    assert calculated_total == result["face_detection_total_faces"]
+    assert calculated_total == 0
+
+
+def test_face_detection_reports_missing_model(tmp_path, monkeypatch):
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    (frames_dir / "frame_000000.jpg").write_bytes(b"test")
+
+    missing_model = tmp_path / "missing_yunet.onnx"
+
+    monkeypatch.setattr(
+        face_detection,
+        "face_model_path",
+        missing_model,
+    )
+
+    with pytest.raises(
+        face_detection.FaceDetectionError,
+        match="YuNet model file was not found",
+    ):
+        face_detection.detect_faces_in_directory(
+            frames_dir,
+            uuid4(),
+        )

@@ -9,7 +9,7 @@ storage/uploads/*
 
 data/raw/
 data/processed/
-
+models/*.onnx
 *.pt
 *.pth
 *.onnx

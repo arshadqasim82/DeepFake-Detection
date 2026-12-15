@@ -10,7 +10,7 @@ preprocessing_output_dir = (
     project_root / "storage" / "preprocessing_manifests"
 )
 
-manifest_schema_version = "1.0.0"
+manifest_schema_version = "1.1.0"
 
 
 class PreprocessingOutputError(Exception):
@@ -25,6 +25,7 @@ def create_preprocessing_manifest(
     frame_data: dict,
     audio_data: dict,
     sampling_data: dict,
+    face_detection_data: dict,
 ) -> dict:
 
     output_dir = preprocessing_output_dir / str(video_id)
@@ -79,6 +80,19 @@ def create_preprocessing_manifest(
                 "duration_seconds": audio_data["audio_duration_seconds"],
                 "size_bytes": audio_data["audio_size_bytes"],
             },
+            "face_detection": {
+                "status": face_detection_data["face_detection_status"],
+                "manifest_file": (
+                    face_detection_data["face_detection_manifest_file"]
+                ),
+                "frames_analyzed": (
+                    face_detection_data["face_detection_frames_analyzed"]
+                ),
+                "total_faces": (
+                    face_detection_data["face_detection_total_faces"]
+                ),
+                "model": "YuNet",
+            },            
         }
 
         temporary_path = output_dir / "preprocessing_manifest.tmp"
