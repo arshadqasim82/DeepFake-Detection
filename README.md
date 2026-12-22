@@ -311,3 +311,14 @@ The scripts enforce source-video-disjoint splits and the 3 GB dataset limit. Dat
 | `GET`    | `/api/analyses/{id}/report` | Retrieve a completed JSON report           |
 | `GET`    | `/api/analyses/{id}/video`  | Stream the locally stored source video     |
 | `DELETE` | `/api/analyses/{id}`        | Delete a completed record and stored media |
+
+## Responsible Use & Disclaimer
+
+DeepTrace is an experimental video analysis tool intended for educational, research, and demonstration purposes.
+
+- Its predictions are model generated estimates, not definitive proof of authenticity or manipulation.
+- Results should be interpreted alongside the supporting visual, audio, temporal, and forensic evidence.
+- Do not use DeepTrace as the sole basis for legal, professional, or other high impact decisions.
+- Only analyse media you have the right or permission to process, and handle potentially sensitive video and audio responsibly.
+
+**DeepTrace is designed to support human review, not replace human judgement.**
