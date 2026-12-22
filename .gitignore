@@ -14,4 +14,3 @@ data/raw/*
 data/processed/*
 models/*
 !models/.gitkeep
-/docs/
