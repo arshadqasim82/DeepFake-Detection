@@ -33,6 +33,10 @@ The project also includes bounded dataset acquisition, feature preparation, vide
 
 A look at the application from the workspace dashboard through to the video assessment and supporting model evidence.
 
+![DeepTrace end-to-end demo](docs/images/deeptrace-demo.gif)
+
+The short walkthrough shows the local video upload, analysis progress, completed assessment, and supporting model findings.
+
 ### Workspace dashboard
 
 The main workspace provides the video upload flow, recent-check navigation, and a quick overview of local analysis.
