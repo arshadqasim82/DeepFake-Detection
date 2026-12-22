@@ -2,32 +2,31 @@
 
 **A local, multimodal video authenticity review application built with PyTorch, FastAPI, and React.**
 
-DeepTrace combines spatial, temporal, audio, audiovisual-sync, forensic, and learned fusion analysis to help users review suspicious video evidence. It is designed as a portfolio-quality full-stack system, not as a production authority on whether a video is genuine.
+DeepTrace combines spatial, temporal, audio, audiovisual-sync, forensic, and learned fusion analysis to help users review suspicious video evidence. It is designed as a portfolio quality full stack system, not as a production authority on whether a video is genuine.
 
 The application accepts a video, extracts frames and audio, analyzes aligned faces and available media signals, stores a reviewable report locally, and presents an experimental fake/real estimate together with moments for closer review.
 
 ## Table of Contents
 
 - [Introduction](#1-introduction)
-- [Demo & Screenshots](#2-demo--screenshots)
-- [System Overview](#3-system-overview)
+- [Demo](#2-demo--screenshots)
 - [Technology Stack](#4-technology-stack)
+- [System Overview](#3-system-overview)
 - [Limitations & Evaluation](#5-limitations--evaluation)
 - [Installation & Setup](#6-installation--setup)
-- [Testing](#testing)
 
 ## 1. Introduction
 
-DeepTrace implements an end-to-end detection and review workflow:
+DeepTrace implements an end to end detection and review workflow:
 
 - Upload MP4, MOV, MKV, AVI, WebM, or M4V media through a React interface.
 - Process the video with FFprobe, FFmpeg, OpenCV, and YuNet face detection.
-- Run independent PyTorch detection branches for face content, frame sequences, audio, and audio-visual synchronization.
+- Run independent PyTorch detection branches for face content, frame sequences, audio, and audio visual synchronisation.
 - Combine modality scores and availability flags with a learned fusion network.
-- Store the source video, extracted evidence, report, and processing state in local SQLite-backed storage.
+- Store the source video, extracted evidence, report, and processing state in local SQLite backed storage.
 - Display an overall `Likely real` or `Likely fake` label, while clearly identifying it as an experimental model estimate rather than a verified conclusion.
 
-The project also includes bounded dataset acquisition, feature preparation, video-disjoint training, out-of-fold fusion training, held-out evaluation, and a resumable local inference service.
+The project also includes bounded dataset acquisition, feature preparation, video-disjoint training, out of fold fusion training, held out evaluation, and a resumable local inference service.
 
 ## 2. DeepTrace in Action
 
@@ -39,7 +38,7 @@ The short walkthrough shows the local video upload, analysis progress, completed
 
 ### Workspace dashboard
 
-The main workspace provides the video upload flow, recent-check navigation, and a quick overview of local analysis.
+The main workspace provides the video upload flow, recent check navigation, and a quick overview of local analysis.
 
 ![DeepTrace workspace dashboard](docs/main-application.png)
 
@@ -55,20 +54,34 @@ Individual model signals and technical video observations are available to help 
 
 ![DeepTrace model findings and video details](docs/evidence.png)
 
-## 3. System Overview
+## 3. Technology Stack
+
+| Area             | Technologies                                                               |
+| ---------------- | -------------------------------------------------------------------------- |
+| Frontend         | React 18, TypeScript, Vite                                                 |
+| Backend and API  | Python, FastAPI, Uvicorn, Pydantic                                         |
+| Persistence      | SQLite with a local WAL database                                           |
+| Machine learning | PyTorch, NumPy                                                             |
+| Computer vision  | OpenCV, YuNet face detection                                               |
+| Video and audio  | FFmpeg, FFprobe, 16 kHz mono PCM WAV extraction                            |
+| Training         | PyTorch `DataLoader`, AdamW, cross-entropy loss, video-disjoint evaluation |
+| Testing          | Pytest, FastAPI `TestClient`, HTTPX                                        |
+| Development      | Windows PowerShell workflow, Python virtual environment, npm               |
+
+## 4. System Overview
 
 ### Features
 
-- Drag-and-drop or file-picker video upload with an enforced 500 MB limit.
+- Drag and drop or file picker video upload with an enforced 500 MB limit.
 - Supported formats: MP4, MOV, MKV, AVI, WebM, and M4V.
 - FFprobe metadata inspection and FFmpeg audio extraction.
-- YuNet face detection with aligned 112-pixel face crops.
+- YuNet face detection with aligned 112 pixel face crops.
 - Independent spatial, temporal, audio, and A/V-sync model branches.
 - Conventional technical findings for low resolution and repeated sampled frames.
 - Learned fusion of branch probabilities and modality availability flags.
-- Timestamped, spatial-score-based suspicious moment hints.
-- Local source-video playback, expandable evidence details, and JSON report download.
-- Recent-check history, queue status, report loading, and media deletion.
+- Timestamped, spatial score-based suspicious moment hints.
+- Local source video playback, expandable evidence details, and JSON report download.
+- Recent check history, queue status, report loading, and media deletion.
 - SQLite persistence and recovery of interrupted analysis records.
 - Automatic CPU or CUDA device selection for trained PyTorch models.
 
@@ -103,9 +116,9 @@ flowchart LR
     R --> FE
 ```
 
-The API saves the upload in `storage/analyses/<analysis-id>/`, creates a queued SQLite record, and submits the job to a one-thread executor. Processing is reported through queued, processing, completed, or failed states.
+The API saves the upload in `storage/analyses/<analysis-id>/`, creates a queued SQLite record, and submits the job to a one thread executor. Processing is reported through queued, processing, completed, or failed states.
 
-Video processing is limited to 300 seconds per upload and samples up to 24 frames at a default one-second interval. The video is resized for processing when its longest dimension exceeds 960 pixels. YuNet produces up to five detections per frame, and the largest-face sequence is associated with the dominant `face_index == 0` detection.
+Video processing is limited to 300 seconds per upload and samples up to 24 frames at a default one second interval. The video is resized for processing when its longest dimension exceeds 960 pixels. YuNet produces up to five detections per frame, and the largest-face sequence is associated with the dominant `face_index == 0` detection.
 
 If a modality is unavailable or a required checkpoint is missing, the report preserves that state and does not fabricate a score. The fusion network receives five probabilities, replacing unavailable branch scores with `0.0`, and five availability flags.
 
@@ -122,20 +135,6 @@ If a modality is unavailable or a required checkpoint is missing, the report pre
 | Forensic analysis   | Conventional metadata and duplicate-frame checks                                                | FFprobe metadata, brightness, and sampled-frame hashes                                   | Technical findings only; no independent fake classification |
 
 The spatial, temporal, audio, A/V-sync, and fusion classes are PyTorch neural models. YuNet is used only for face localization and alignment. The forensic component is not a learned deepfake classifier.
-
-## 4. Technology Stack
-
-| Area             | Technologies                                                               |
-| ---------------- | -------------------------------------------------------------------------- |
-| Frontend         | React 18, TypeScript, Vite                                                 |
-| Backend and API  | Python, FastAPI, Uvicorn, Pydantic                                         |
-| Persistence      | SQLite with a local WAL database                                           |
-| Machine learning | PyTorch, NumPy                                                             |
-| Computer vision  | OpenCV, YuNet face detection                                               |
-| Video and audio  | FFmpeg, FFprobe, 16 kHz mono PCM WAV extraction                            |
-| Training         | PyTorch `DataLoader`, AdamW, cross-entropy loss, video-disjoint evaluation |
-| Testing          | Pytest, FastAPI `TestClient`, HTTPX                                        |
-| Development      | Windows PowerShell workflow, Python virtual environment, npm               |
 
 ## 5. Limitations & Evaluation
 
@@ -312,19 +311,3 @@ The scripts enforce source-video-disjoint splits and the 3 GB dataset limit. Dat
 | `GET`    | `/api/analyses/{id}/report` | Retrieve a completed JSON report           |
 | `GET`    | `/api/analyses/{id}/video`  | Stream the locally stored source video     |
 | `DELETE` | `/api/analyses/{id}`        | Delete a completed record and stored media |
-
-## Testing
-
-Run the backend suite from the project root with the virtual environment active:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pytest .\backend\tests -q
-```
-
-Run the frontend production build:
-
-```powershell
-cd .\frontend
-npm run build
-```
