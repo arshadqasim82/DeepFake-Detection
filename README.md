@@ -37,19 +37,19 @@ A look at the application from the workspace dashboard through to the video asse
 
 The main workspace provides the video upload flow, recent-check navigation, and a quick overview of local analysis.
 
-![DeepTrace workspace dashboard](docs/images/main-application.webp)
+![DeepTrace workspace dashboard](docs/images/main-application.png)
 
 ### Video assessment
 
 The review screen presents the overall experimental estimate, timestamped moments for closer inspection, and source video playback.
 
-![DeepTrace video assessment](docs/images/detection-result.webp)
+![DeepTrace video assessment](docs/images/detection-result.png)
 
 ### Model findings and media details
 
 Individual model signals and technical video observations are available to help explain what contributed to the assessment.
 
-![DeepTrace model findings and video details](docs/images/model-findings.webp)
+![DeepTrace model findings and video details](docs/images/model-findings.png)
 
 ## 3. System Overview
 
