@@ -29,39 +29,27 @@ DeepTrace implements an end-to-end detection and review workflow:
 
 The project also includes bounded dataset acquisition, feature preparation, video-disjoint training, out-of-fold fusion training, held-out evaluation, and a resumable local inference service.
 
-## 2. Demo & Screenshots
+## 2. DeepTrace in Action
 
-The following images are repository presentation placeholders. Add them to `docs/images/` after capturing representative screenshots.
+A look at the application from the workspace dashboard through to the video assessment and supporting model evidence.
 
-### Main application
+### Workspace dashboard
 
-<!-- Replace this placeholder with docs/images/dashboard.png -->
+The main workspace provides the video upload flow, recent-check navigation, and a quick overview of local analysis.
 
-> **Screenshot placeholder:** Main dashboard showing video upload, recent checks, and privacy controls.
+![DeepTrace workspace dashboard](docs/images/main-application.webp)
 
-### Video upload
+### Video assessment
 
-<!-- Replace this placeholder with docs/images/upload.png -->
+The review screen presents the overall experimental estimate, timestamped moments for closer inspection, and source video playback.
 
-> **Screenshot placeholder:** Drag-and-drop upload interface with supported format and size guidance.
+![DeepTrace video assessment](docs/images/detection-result.webp)
 
-### Detection result
+### Model findings and media details
 
-<!-- Replace this placeholder with docs/images/result.png -->
+Individual model signals and technical video observations are available to help explain what contributed to the assessment.
 
-> **Screenshot placeholder:** Overall prediction, confidence-style model signal, and moments recommended for review.
-
-### Evidence details
-
-<!-- Replace this placeholder with docs/images/evidence-details.png -->
-
-> **Screenshot placeholder:** Expanded spatial, temporal, audio, A/V-sync, forensic, and fusion details.
-
-### Demonstration
-
-<!-- Replace this placeholder with docs/images/deeptrace-demo.gif -->
-
-> **Demo placeholder:** Short GIF or MP4 demonstrating upload, processing, result, video playback, and report deletion.
+![DeepTrace model findings and video details](docs/images/model-findings.webp)
 
 ## 3. System Overview
 
@@ -119,31 +107,31 @@ If a modality is unavailable or a required checkpoint is missing, the report pre
 
 ### Models
 
-| Component | Implementation | Input | Output and role |
-|---|---|---|---|
-| Spatial CNN | `SpatialDetector`: 4 convolutional stages, adaptive pooling, dropout, and a 128-to-2 classifier | 224 x 224 RGB aligned face images | Mean face probability across detected face crops |
-| Temporal detector | `FrameEncoder` plus a bidirectional GRU with 128 hidden units | Up to 24 dominant-face frames; shorter sequences are padded by repeating the final frame | One sequence-level fake probability |
-| Audio CNN | 3-stage 2D convolutional network on log-mel features | 1 x 128 x time log-mel tensor | Mean-segment or segment-derived fake probability |
-| A/V-sync MLP | Flattened linear network with 256 inputs, 128 hidden units, GELU, dropout | `[2, 128]`: standardized audio envelope and mouth-motion features | Learned audio/visual relationship score |
-| Fusion MLP | Linear 10 -> 32 -> 16 -> 2 network | Five branch probabilities plus five availability flags | Combined fake probability |
-| YuNet face detector | Conventional OpenCV `FaceDetectorYN` preprocessing model | Video frames | Aligned face crops and face detection confidence |
-| Forensic analysis | Conventional metadata and duplicate-frame checks | FFprobe metadata, brightness, and sampled-frame hashes | Technical findings only; no independent fake classification |
+| Component           | Implementation                                                                                  | Input                                                                                    | Output and role                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Spatial CNN         | `SpatialDetector`: 4 convolutional stages, adaptive pooling, dropout, and a 128-to-2 classifier | 224 x 224 RGB aligned face images                                                        | Mean face probability across detected face crops            |
+| Temporal detector   | `FrameEncoder` plus a bidirectional GRU with 128 hidden units                                   | Up to 24 dominant-face frames; shorter sequences are padded by repeating the final frame | One sequence-level fake probability                         |
+| Audio CNN           | 3-stage 2D convolutional network on log-mel features                                            | 1 x 128 x time log-mel tensor                                                            | Mean-segment or segment-derived fake probability            |
+| A/V-sync MLP        | Flattened linear network with 256 inputs, 128 hidden units, GELU, dropout                       | `[2, 128]`: standardized audio envelope and mouth-motion features                        | Learned audio/visual relationship score                     |
+| Fusion MLP          | Linear 10 -> 32 -> 16 -> 2 network                                                              | Five branch probabilities plus five availability flags                                   | Combined fake probability                                   |
+| YuNet face detector | Conventional OpenCV `FaceDetectorYN` preprocessing model                                        | Video frames                                                                             | Aligned face crops and face detection confidence            |
+| Forensic analysis   | Conventional metadata and duplicate-frame checks                                                | FFprobe metadata, brightness, and sampled-frame hashes                                   | Technical findings only; no independent fake classification |
 
 The spatial, temporal, audio, A/V-sync, and fusion classes are PyTorch neural models. YuNet is used only for face localization and alignment. The forensic component is not a learned deepfake classifier.
 
 ## 4. Technology Stack
 
-| Area | Technologies |
-|---|---|
-| Frontend | React 18, TypeScript, Vite |
-| Backend and API | Python, FastAPI, Uvicorn, Pydantic |
-| Persistence | SQLite with a local WAL database |
-| Machine learning | PyTorch, NumPy |
-| Computer vision | OpenCV, YuNet face detection |
-| Video and audio | FFmpeg, FFprobe, 16 kHz mono PCM WAV extraction |
-| Training | PyTorch `DataLoader`, AdamW, cross-entropy loss, video-disjoint evaluation |
-| Testing | Pytest, FastAPI `TestClient`, HTTPX |
-| Development | Windows PowerShell workflow, Python virtual environment, npm |
+| Area             | Technologies                                                               |
+| ---------------- | -------------------------------------------------------------------------- |
+| Frontend         | React 18, TypeScript, Vite                                                 |
+| Backend and API  | Python, FastAPI, Uvicorn, Pydantic                                         |
+| Persistence      | SQLite with a local WAL database                                           |
+| Machine learning | PyTorch, NumPy                                                             |
+| Computer vision  | OpenCV, YuNet face detection                                               |
+| Video and audio  | FFmpeg, FFprobe, 16 kHz mono PCM WAV extraction                            |
+| Training         | PyTorch `DataLoader`, AdamW, cross-entropy loss, video-disjoint evaluation |
+| Testing          | Pytest, FastAPI `TestClient`, HTTPX                                        |
+| Development      | Windows PowerShell workflow, Python virtual environment, npm               |
 
 ## 5. Limitations & Evaluation
 
@@ -164,13 +152,13 @@ The spatial, temporal, audio, A/V-sync, and fusion classes are PyTorch neural mo
 
 After a local training run, the repository stores held-out video-level metrics in `models/training_summary.json` and branch-specific `models/*.metrics.json` files. These generated files are ignored by Git along with trained checkpoints. The compact development result is:
 
-| Branch | Held-out videos | Accuracy | F1 | ROC-AUC |
-|---|---:|---:|---:|---:|
-| Spatial | 18 | 0.4444 | 0.4444 | 0.5309 |
-| Temporal | 18 | 0.6111 | 0.5882 | 0.4815 |
-| Audio | 17 | 0.7647 | 0.6667 | 0.8750 |
-| A/V sync | 17 | 0.3529 | 0.2667 | 0.2222 |
-| Fusion | 18 | 0.5000 | 0.0000 | 0.4568 |
+| Branch   | Held-out videos | Accuracy |     F1 | ROC-AUC |
+| -------- | --------------: | -------: | -----: | ------: |
+| Spatial  |              18 |   0.4444 | 0.4444 |  0.5309 |
+| Temporal |              18 |   0.6111 | 0.5882 |  0.4815 |
+| Audio    |              17 |   0.7647 | 0.6667 |  0.8750 |
+| A/V sync |              17 |   0.3529 | 0.2667 |  0.2222 |
+| Fusion   |              18 |   0.5000 | 0.0000 |  0.4568 |
 
 These values are retained as pilot evaluation evidence. They describe only the bounded development subset and do not establish real-world reliability.
 
@@ -258,15 +246,15 @@ Checkpoint loading expects each `.pt` file to be a dictionary containing `state_
 
 You can override storage and checkpoint locations with environment variables:
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `DEEPFAKE_STORAGE` | `<project>/storage` | SQLite database, uploaded videos, and extracted evidence |
-| `DEEPFAKE_MODELS` | `<project>/models` | Checkpoints and YuNet model |
-| `DEEPFAKE_DATASETS` | `<project>/data` | Dataset reference root |
-| `DEEPFAKE_MAX_UPLOAD_BYTES` | `500000000` | Maximum upload size |
-| `DEEPFAKE_MAX_VIDEO_SECONDS` | `300` | Maximum processed video duration |
-| `DEEPFAKE_MAX_SAMPLED_FRAMES` | `24` | Maximum sampled frame count |
-| `DEEPFAKE_FRAME_SAMPLE_SECONDS` | `1.0` | Default frame sampling interval |
+| Variable                        | Default             | Purpose                                                  |
+| ------------------------------- | ------------------- | -------------------------------------------------------- |
+| `DEEPFAKE_STORAGE`              | `<project>/storage` | SQLite database, uploaded videos, and extracted evidence |
+| `DEEPFAKE_MODELS`               | `<project>/models`  | Checkpoints and YuNet model                              |
+| `DEEPFAKE_DATASETS`             | `<project>/data`    | Dataset reference root                                   |
+| `DEEPFAKE_MAX_UPLOAD_BYTES`     | `500000000`         | Maximum upload size                                      |
+| `DEEPFAKE_MAX_VIDEO_SECONDS`    | `300`               | Maximum processed video duration                         |
+| `DEEPFAKE_MAX_SAMPLED_FRAMES`   | `24`                | Maximum sampled frame count                              |
+| `DEEPFAKE_FRAME_SAMPLE_SECONDS` | `1.0`               | Default frame sampling interval                          |
 
 No API key or secret is required for the local application.
 
@@ -311,15 +299,15 @@ The scripts enforce source-video-disjoint splits and the 3 GB dataset limit. Dat
 
 ### API summary
 
-| Method | Route | Purpose |
-|---|---|---|
-| `GET` | `/api/health` | Service status and checkpoint readiness |
-| `POST` | `/api/analyses` | Upload and enqueue a video |
-| `GET` | `/api/analyses` | List recent analysis records |
-| `GET` | `/api/analyses/{id}` | Retrieve status or completed report |
-| `GET` | `/api/analyses/{id}/report` | Retrieve a completed JSON report |
-| `GET` | `/api/analyses/{id}/video` | Stream the locally stored source video |
-| `DELETE` | `/api/analyses/{id}` | Delete a completed record and stored media |
+| Method   | Route                       | Purpose                                    |
+| -------- | --------------------------- | ------------------------------------------ |
+| `GET`    | `/api/health`               | Service status and checkpoint readiness    |
+| `POST`   | `/api/analyses`             | Upload and enqueue a video                 |
+| `GET`    | `/api/analyses`             | List recent analysis records               |
+| `GET`    | `/api/analyses/{id}`        | Retrieve status or completed report        |
+| `GET`    | `/api/analyses/{id}/report` | Retrieve a completed JSON report           |
+| `GET`    | `/api/analyses/{id}/video`  | Stream the locally stored source video     |
+| `DELETE` | `/api/analyses/{id}`        | Delete a completed record and stored media |
 
 ## Testing
 
